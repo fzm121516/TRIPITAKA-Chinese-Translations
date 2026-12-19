@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" type="image/png" href="icon.png">
+<title>玄奘三藏求法之旅 · TRIPITAKA</title>
+<style>
+  :root { --bg: #000; --panel: #16130f; --card: #1f1b16; --line: #3a332a; --fg: #ece4d2; --muted: #9a917f; --accent: #b3261e; --gold: #f2c14e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+  body { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; color: var(--fg); font: 14px/1.4 system-ui, "Yu Gothic UI", "Meiryo", sans-serif; }
+  /* the stage: placed and sized by main.js fit() (the area comes from js/ui_menu.js stageArea) */
+  #wrap { position: absolute; left: 0; top: 0; width: 640px; height: 480px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #stage, #layer canvas { position: absolute; }
+  #stage { left: 0; top: 0; width: 100%; height: 100%; }
+  #layer { position: absolute; inset: 0; pointer-events: none; }
+  #layer canvas.miaw { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6); }
+  #hintcv { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 850; }
+  #msg { position: absolute; left: 0; right: 0; top: 45%; text-align: center; color: #aaa; font: 14px sans-serif; pointer-events: none; }
+  /* the game's own dialogs (FileIO save / open for the text export, alert) */
+  .dlg { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.45); z-index: 1000; font: 14px "Segoe UI", system-ui, "Yu Gothic UI", "Meiryo", sans-serif; }
+  .dlg .box { background: #222; color: #ddd; border: 1px solid #555; border-radius: 6px; padding: 14px 16px; min-width: 300px; max-width: 80%; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); }
+  .dlg .t { font-weight: 600; margin-bottom: 10px; }
+  .dlg ul { list-style: none; margin: 0 0 10px; padding: 0; max-height: 180px; overflow: auto; border: 1px solid #444; background: #181818; }
+  .dlg li { padding: 4px 8px; cursor: pointer; }
+  .dlg li.on { background: #6b1d1d; color: #fff; }
+  .dlg li.empty { color: #777; cursor: default; }
+  .dlg input { width: 100%; box-sizing: border-box; margin-bottom: 10px; padding: 5px 6px; background: #111; color: #eee; border: 1px solid #555; border-radius: 3px; font: inherit; }
+  .dlg .row { display: flex; gap: 8px; justify-content: flex-end; }
+  .dlg button { background: #3a3a3a; color: #eee; border: 1px solid #666; border-radius: 4px; padding: 5px 14px; font: inherit; cursor: pointer; }
+  .dlg button.ok { background: #7a2020; border-color: #a33; }
+  /* skip: a pill in the upper right corner of the picture, just under the game's menu strip: the subtitles are
+     always at the bottom (long lines used to run under the button in the lower left corner) */
+  #skip { position: absolute; right: 1.6%; top: 9.6%; z-index: 900; display: flex; align-items: center; gap: 0.5em;
+    font: 600 14px "Segoe UI", system-ui, "Yu Gothic UI", "Meiryo", sans-serif; letter-spacing: 0.02em; color: #f3e6d4;
+    background: linear-gradient(180deg, rgba(122, 32, 32, 0.92), rgba(78, 18, 18, 0.92)); border: 1px solid rgba(214, 150, 110, 0.55);
+    border-radius: 999px; padding: 0.42em 0.9em 0.42em 1.05em; cursor: pointer; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+    opacity: 0; pointer-events: none; transform: translateY(-4px); transition: opacity 0.25s, transform 0.25s, background 0.2s; touch-action: manipulation; }
+  #skip.on { opacity: 0.88; pointer-events: auto; transform: none; }
+  #skip.on:hover { opacity: 1; background: linear-gradient(180deg, rgba(150, 40, 36, 0.95), rgba(98, 24, 22, 0.95)); }
+  #skip:active { transform: scale(0.97); }
+  #skip svg { width: 1.25em; height: 0.75em; flex: none; }
+  #debug { position: fixed; right: 0; top: 0; width: 360px; max-height: 50vh; overflow: auto; font: 11px monospace; color: #9f9; background: rgba(0, 0, 0, 0.7); pointer-events: none; z-index: 2000; }
+
+  /* ---- the menu tiles (js/ui_menu.js): beside the picture (m-side), under it (m-below), or folded into the ☰
+     button in the bottom right corner of the picture (m-over). Never over the game's menu strip at the top. ---- */
+  button { font: inherit; color: var(--fg); }
+  #bar { position: fixed; z-index: 950; display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  #bar .ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  #tiles { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 6px; padding: 8px; background: rgba(16, 13, 10, 0.88); border: 1px solid var(--line); border-radius: 10px; }
+  #bar .tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 70px; min-height: 62px; padding: 7px 5px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 7px; cursor: pointer; font-size: 12px; line-height: 1.15; text-align: center; touch-action: manipulation; }
+  #bar .tile:hover { border-color: var(--accent); background: #2a231c; }
+  #bar .tile:focus-visible, #bartoggle:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+  #bar .tile.off { opacity: 0.45; }
+  #bar .tile[hidden] { display: none; }
+  #bar.touch .tile { min-height: 66px; font-size: 13px; }
+  #bar.tablet:not(.compact) .tile { min-height: 74px; font-size: 14.5px; }
+  #bar.tablet .ic { width: 26px; height: 26px; }
+  #bar.compact .tile { min-width: 44px; min-height: 44px; padding: 6px; }
+  #bar.compact.touch .tile { min-width: 50px; min-height: 50px; }
+  #bar.compact .tile .lbl { display: none; }
+  #bartoggle { display: none; align-items: center; gap: 6px; align-self: flex-end; padding: 6px 10px; background: rgba(16, 13, 10, 0.82); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; opacity: 0.5; transition: opacity .2s; touch-action: manipulation; }
+  #bartoggle .ic { width: 18px; height: 18px; }
+  #bartoggle .lbl { font-size: 12px; }
+  #bartoggle:hover, #bar.open #bartoggle { opacity: 1; }
+  #bar.m-below #tiles { background: transparent; border: 0; }
+  #bar.m-below .tile { min-width: 0; }
+  #bar.m-side #tiles { background: transparent; border: 0; }
+  #bar.m-over { flex-direction: column-reverse; align-items: flex-end; }
+  #bar.m-over #bartoggle { display: flex; }
+  #bar.m-over #tiles { display: none; box-shadow: 0 8px 28px #000c; }
+  #bar.m-over.open #tiles { display: grid; }
+  #bar.touch #bartoggle { padding: 9px 12px; }
+  /* phones and tablets (js/ui_menu.js): the safe area, the quick buttons next to ☰, folded tiles, the turn hint */
+  #safeprobe { position: fixed; inset: 0; visibility: hidden; pointer-events: none;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+  #bar .barrow { display: none; align-items: center; gap: 6px; justify-content: flex-end; }
+  #bar.m-over .barrow { display: flex; }
+  #bar.foldable .barrow { display: flex; }
+  #bar.foldable #bartoggle { display: flex; opacity: 0.8; }
+  #bar.m-below.foldable { flex-direction: column; }
+  #quick { display: none; gap: 6px; }
+  #bar.touch.m-over #quick { display: flex; }
+  #quick .qbtn { display: flex; align-items: center; justify-content: center; width: 44px; height: 40px; padding: 0; background: rgba(16, 13, 10, 0.82); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; opacity: 0.75; touch-action: manipulation; }
+  #quick .qbtn .ic { width: 20px; height: 20px; }
+  #bar.touch.m-over #bartoggle { opacity: 0.85; }
+  #bar.m-seg #tiles { background: transparent; border: 0; }
+  #bar.m-seg .tile { min-height: 72px; font-size: 14px; }
+  #rothint { position: fixed; left: 8px; right: 8px; margin: 0 auto; width: fit-content; top: 8px; z-index: 940; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 16px);
+    padding: 6px 6px 6px 10px; background: rgba(22, 18, 14, 0.92); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; line-height: 1.25; }
+  #rothint[hidden] { display: none; }
+  #rothint .ic { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--gold); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  #rothint button { flex: none; min-height: 34px; padding: 4px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
+  #rothint #rotx { width: 34px; padding: 0; font-size: 18px; color: var(--muted); }
+  #rothint button[hidden] { display: none; }
+  /* the field being typed into on a phone: a box above the on-screen keyboard */
+  #fieldedit.typing { position: fixed !important; left: var(--tx, 8px) !important; top: var(--ty, 50%) !important; width: var(--tw, 90%) !important; height: 44px !important;
+    z-index: 1600 !important; font-size: 18px !important; padding: 0 10px !important; background: #f6f0e2 !important; color: #111 !important; border: 2px solid var(--accent) !important; border-radius: 8px !important; box-shadow: 0 4px 18px #000a; }
+  /* small screens: the windows take the whole screen (safe area kept) */
+  @media (max-width: 600px), (max-height: 500px) {
+    .modal:not(#confirm) { padding: 0; }
+    .modal:not(#confirm) > .panel { width: 100% !important; height: 100%; max-height: 100%; border: 0; border-radius: 0;
+      padding: calc(12px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px)); }
+    .modal .x { top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); width: 44px; height: 44px; }
+  }
+  body.touchui #settings .seg button { min-height: 44px; padding: 8px 14px; }
+  body.touchui .switch input { width: 50px; height: 30px; border-radius: 15px; }
+  body.touchui .switch input::after { width: 24px; height: 24px; }
+  body.touchui .switch input:checked::after { left: 23px; }
+  body.touchui #settings input[type=range] { height: 32px; }
+  body.touchui .stabs button { min-height: 40px; }
+  /* skip outside the picture (in a margin): a fixed size */
+  #skip[data-out="l"] { justify-content: center; }
+  /* ---- the start screen (js/ui_start.js): the title as in the game, the language, Start / Continue ---- */
+  #start { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; overflow: auto;
+    background: radial-gradient(ellipse at 50% 40%, #1a0d0b 0%, #000 70%); padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
+  #start[hidden] { display: none; }
+  #start .sbox { display: flex; flex-direction: column; align-items: center; gap: clamp(14px, 3.2vh, 26px); width: min(560px, 100%); text-align: center; }
+  #start .stitle { color: #e0261c; font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, "Times New Roman", serif; line-height: 1.1; }
+  #start .s1, #start .s3 { font-style: italic; font-size: clamp(15px, 2.6vw, 24px); }
+  html[lang="ja"] #start .s3 { font-style: normal; font-family: "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "MS Mincho", serif; letter-spacing: 0.12em; }
+  #start .s2 { font-size: clamp(38px, 9vw, 84px); letter-spacing: 0.32em; margin: 0.18em 0 0.16em 0.32em; }
+  #start .slang { display: flex; padding: 3px; gap: 3px; background: #15120e; border: 1px solid var(--line); border-radius: 9px; }
+  #start .slang button { min-width: 96px; min-height: 40px; padding: 6px 14px; background: transparent; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer; font-size: 15px; }
+  #start .slang button.on { background: #3a1512; color: #fff; box-shadow: inset 0 0 0 1px var(--accent); }
+  #start .sbtns { display: flex; flex-direction: column; gap: 10px; width: min(320px, 100%); }
+  #start .sbtns button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 54px; padding: 8px 18px; font-size: 19px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; color: var(--fg); }
+  #start .sbtns button:hover { border-color: var(--gold); }
+  #start .sbtns button.primary { background: linear-gradient(180deg, #8e221c, #64170f); border-color: #b8463a; color: #fff; }
+  #start .sbtns button[hidden] { display: none; }
+  #start .sbtns small { font-size: 12.5px; color: var(--muted); margin-top: 2px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #start #st-dict { color: var(--muted); font-size: 14px; text-decoration: none; border-bottom: 1px dotted #5a5045; padding: 4px 2px; }
+  #start #st-dict:hover { color: var(--fg); }
+  #start.wait { cursor: progress; }
+  #start.wait .sbtns { opacity: 0.6; }
+  @media (max-height: 460px) { #start .sbox { gap: 10px; } #start .s2 { font-size: clamp(30px, 8vh, 60px); } #start .sbtns { flex-direction: row; width: min(520px, 100%); } #start .sbtns button { flex: 1; } }
+  body.startscreen #bar, body.startscreen #skip, body.startscreen #rothint, body.startscreen #toast { visibility: hidden; }
+  #langpop { position: fixed; z-index: 960; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px #000c; }
+  #langpop[hidden] { display: none; }
+  #langpop button { padding: 8px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; text-align: left; }
+  #langpop button.on { border-color: var(--accent); background: #3a1512; }
+
+  #toast { position: fixed; left: 50%; bottom: 18px; transform: translate(-50%, 20px); z-index: 1500; max-width: min(560px, calc(100% - 24px)); padding: 9px 16px; white-space: pre-line;
+    background: rgba(18, 15, 11, 0.94); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px #000a; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; text-align: center; }
+  #toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  /* ---- modal windows: settings, saves, tutorial, confirm ---- */
+  .modal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 12px; background: rgba(0, 0, 0, 0.62); z-index: 1200; }
+  .modal > .panel { position: relative; display: flex; flex-direction: column; gap: 12px; width: min(560px, 100%); max-height: 100%; overflow: auto; padding: 16px 18px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 36px #000c; scrollbar-width: thin; scrollbar-color: #4a4034 transparent; }
+  .modal h2 { margin: 0; font-size: 18px; font-weight: 600; padding-right: 36px; }
+  .modal .x { position: absolute; right: 10px; top: 10px; width: 34px; height: 34px; padding: 0; font-size: 20px; line-height: 1; background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; color: var(--muted); }
+  .modal .x:hover { border-color: var(--line); color: var(--fg); }
+  .modal button.b { min-height: 38px; padding: 7px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  .modal button.b:hover:not(:disabled) { border-color: var(--accent); }
+  .modal button.b:disabled { opacity: 0.4; cursor: default; }
+  .modal button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .modal .note { margin: 0; color: var(--muted); font-size: 12.5px; }
+  body.touchui .modal button.b { min-height: 44px; }
+
+  /* settings: two quiet cards of rows (label left, control right); side by side on low wide screens */
+  #settings > .panel { width: min(440px, 100%); gap: 10px; }
+  #settings .stcards { display: grid; gap: 10px; }
+  #settings .stcard { display: flex; flex-direction: column; padding: 2px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; }
+  #settings .strow { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 6px 0; border-bottom: 1px solid #2c261f; }
+  #settings .stcard > :last-child { border-bottom: 0; }
+  #settings .strow > span:first-child { flex: 1 1 auto; min-width: 0; }
+  #settings .strow.switch { cursor: pointer; }
+  #settings .seg { display: flex; gap: 3px; flex-wrap: nowrap; background: #15120e; border: 1px solid var(--line); border-radius: 7px; padding: 2px; }
+  #settings .seg button { padding: 4px 10px; min-height: 30px; background: transparent; border: 0; border-radius: 5px; cursor: pointer; color: var(--muted); white-space: nowrap; }
+  #settings .seg button.on { background: #3a1512; color: #fff; box-shadow: inset 0 0 0 1px var(--accent); }
+  #settings input[type=range] { flex: 0 1 150px; width: 150px; min-width: 90px; accent-color: var(--accent); }
+  #settings .v { min-width: 42px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #settings .note { margin: -4px 0 6px; font-size: 12px; color: var(--muted); }
+  .switch { display: inline-flex; align-items: center; cursor: pointer; }
+  .switch input { appearance: none; -webkit-appearance: none; width: 42px; height: 24px; margin: 0; border-radius: 12px; background: #3b342b; position: relative; cursor: pointer; transition: background .15s; flex: none; }
+  .switch input::after { content: ''; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #d8d0bf; transition: left .15s; }
+  .switch input:checked { background: var(--accent); }
+  .switch input:checked::after { left: 21px; }
+  .switch input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  #settings .stbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 0; }
+  @media (max-height: 520px) and (min-width: 600px) { #settings > .panel { width: min(820px, 100%); } #settings .stcards { grid-template-columns: 1fr 1fr; align-items: start; } }
+
+  #savewin > .panel { width: min(900px, 100%); }
+  .stabs { display: flex; gap: 4px; }
+  .stabs button { padding: 6px 14px; background: transparent; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; color: var(--muted); }
+  .stabs button.on { color: var(--fg); border-color: var(--accent); background: #3a1512; }
+  .shead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-right: 40px; }
+  .ssec { display: flex; flex-direction: column; gap: 6px; }
+  .ssec[hidden] { display: none; }
+  .ssec > b { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .sgrid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .sslot { position: relative; display: flex; flex-direction: column; padding: 0; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 7px; overflow: hidden; cursor: pointer; min-height: 0; }
+  .sslot:hover:not(:disabled) { border-color: #6a5d4c; }
+  .sslot:disabled { cursor: default; opacity: .5; }
+  .sslot.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .sslot img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: #000; }
+  .sslot img.noimg { background: repeating-linear-gradient(45deg, #15120e 0 6px, #1b1813 6px 12px); }
+  .sslot .k { position: absolute; left: 6px; top: 5px; font-size: 11px; color: #fff; background: #000b; padding: 0 6px; border-radius: 3px; }
+  .sslot .t { padding: 5px 8px 0; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sslot .m { padding: 0 8px 7px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sslot.empty { align-items: center; justify-content: center; border-style: dashed; min-height: 76px; color: #6a6152; }
+  .sslot.empty .k { position: static; background: none; color: var(--muted); padding: 0; }
+  .sslot.empty .e { font-size: 12px; }
+  .sbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--line); padding-top: 12px; position: sticky; bottom: -16px; background: var(--panel); padding-bottom: 4px; }
+  .sbar .sname { color: var(--muted); font-size: 13px; margin-right: auto; min-width: 0; flex: 1 1 200px; }
+  .sbar button.armed { background: #5a1a1a; border-color: #c0443c; color: #fff; }
+  .sfoot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .sfoot .keys { color: #776e60; font-size: 12px; margin-left: auto; }
+  .snote { margin: 0; color: #e0b060; font-size: 13px; }
+  body.touchui .sgrid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+
+  #tutwin { z-index: 1300; }
+  #tutwin > .panel { width: min(560px, 100%); }
+  .tut-pic svg { display: block; width: 100%; height: auto; max-height: 38vh; background: #0b0a08; border: 1px solid var(--line); border-radius: 8px; }
+  .tut-page p, .tut-ask p { margin: 0; line-height: 1.5; }
+  .tut-dots { display: flex; gap: 6px; justify-content: center; }
+  .tut-dots i { width: 8px; height: 8px; border-radius: 50%; background: #4a4034; }
+  .tut-dots i.on { background: var(--gold); }
+  .tutbtns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  .tut-page[hidden], .tut-ask[hidden] { display: none; }
+  .tut-page, .tut-ask { display: flex; flex-direction: column; gap: 12px; }
+  @media (max-height: 460px) { .tut-page { display: grid; grid-template-columns: 1fr 1fr; align-items: start; } .tut-page h2, .tut-page .tut-dots, .tut-page .tutbtns { grid-column: 1 / -1; } }
+
+  #confirm { z-index: 1400; }
+  #confirm > .panel { width: min(440px, 100%); }
+  #confirm p { margin: 0; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="stage" width="640" height="480"></canvas>
+  <div id="layer"></div>
+  <div id="msg"></div>
+  <button id="skip" type="button">⏭</button>
+  <div class="dlg" id="filedlg"><div class="box"><div class="t"></div><ul></ul><input type="text" maxlength="40"><div class="row"><button class="cancel">Отмена</button><button class="ok">OK</button></div></div></div>
+  <div class="dlg" id="alertdlg"><div class="box"><div class="m" style="white-space: pre-wrap; margin-bottom: 12px"></div><div class="row"><button class="ok">OK</button></div></div></div>
+</div>
+
+<div id="safeprobe"></div>
+<div id="start" hidden><div class="sbox">
+  <div class="stitle"><div class="s1">Cosmology of Asia</div><div class="s2">TRIPITAKA</div><div class="s3" data-t="start.sub">The Pilgrimage of Tripitaka</div></div>
+  <div class="slang" role="group" aria-label="Language"><button type="button" data-lang="zh">简体中文</button><button type="button" data-lang="ja">日本語</button><button type="button" data-lang="en">English</button><button type="button" data-lang="ru">Русский</button></div>
+  <div class="sbtns"><button type="button" id="st-play" class="primary" data-t="start.play">Start</button><button type="button" id="st-cont" hidden><span data-t="start.continue">Continue</span><small></small></button></div>
+  <a href="#" id="st-dict" data-t="start.dict">Dictionary</a>
+</div></div>
+<div id="rothint" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M2 14a8 8 0 0 0 6 7M22 10a8 8 0 0 0-6-7"/></svg><span data-t="rot.hint"></span><button type="button" id="rotfs" data-t="rot.fs"></button><button type="button" id="rotx" aria-label="×">×</button></div>
+<div id="bar" class="m-over"><div class="barrow"><div id="quick"></div><button type="button" id="bartoggle"></button></div><div id="tiles"></div></div>
+<div id="langpop" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<div id="settings" class="modal"><div class="panel" role="dialog" data-t-label="set.title">
+  <h2 data-t="set.title">Настройки</h2><button type="button" class="x st-close" data-t-title="close">×</button>
+  <div class="stcards">
+  <div class="stcard">
+    <div class="strow"><span data-t="set.lang">Язык</span><div class="seg st-lang"></div></div>
+    <div class="strow"><span data-t="set.sound">Звук</span><input type="range" class="st-vol" min="0" max="7" step="1"><span class="v st-vol-v"></span></div>
+    <p class="note st-muted" hidden data-t="set.muted"></p>
+    <label class="strow switch"><span data-t="set.subs" data-t-title="set.subs.d">Субтитры</span><input type="checkbox" class="st-subs"></label>
+    <div class="strow"><span data-t="set.pic">Картинка</span><div class="seg st-pic"></div></div>
+  </div>
+  <div class="stcard">
+    <label class="strow switch"><span data-t="set.autoplay" data-t-title="set.autoplay.d">Диалоги идут сами</span><input type="checkbox" class="st-autoplay"></label>
+    <label class="strow switch"><span data-t="set.autoskip" data-t-title="set.autoskip.d">Пропускать заставку</span><input type="checkbox" class="st-autoskip"></label>
+    <label class="strow switch"><span data-t="set.autosave" data-t-title="set.autosave.d">Автосохранение</span><input type="checkbox" class="st-autosave"></label>
+    <div class="stbtns"><button type="button" class="b st-tut" data-t="set.tutorial.open">Обучение</button><button type="button" class="b st-home" data-t="tile.home">Главное меню</button></div>
+  </div>
+  </div>
+</div></div>
+
+<div id="savewin" class="modal"><div class="panel savepanel" role="dialog">
+  <div class="shead"><h2></h2><div class="stabs"><button type="button" data-mode="save" data-t="tile.save">Сохранить</button><button type="button" data-mode="load" data-t="tile.load">Загрузить</button></div></div>
+  <button type="button" class="x s-close" data-t-title="close">×</button>
+  <p class="snote" hidden></p>
+  <div class="ssec sec-autos"><b data-t="saves.autos">Сами сохраняются</b><div class="sgrid autos"></div></div>
+  <div class="ssec"><b data-t="saves.slots">Ячейки</b><div class="sgrid slots"></div></div>
+  <div class="ssec sec-other" hidden><b data-t="saves.other">Из меню игры</b><div class="sgrid others"></div></div>
+  <div class="sbar"><span class="sname"></span><button type="button" class="b s-del"></button><button type="button" class="b s-exp" data-t="saves.do.export">Скачать файл</button><button type="button" class="b primary s-go"></button></div>
+  <div class="sfoot"><button type="button" class="b s-imp" data-t="saves.do.import">Открыть файл…</button><span class="keys" data-t="saves.keys"></span><input type="file" accept=".prf,.PRF,.txt,*/*" hidden></div>
+</div></div>
+
+<div id="tutwin" class="modal"><div class="panel" role="dialog">
+  <button type="button" class="x tut-x" data-t-title="close">×</button>
+  <div class="tut-ask" hidden><h2 data-t="tut.ask.t"></h2><p data-t="tut.ask.d"></p>
+    <div class="tutbtns"><button type="button" class="b tut-no" data-t="tut.ask.no"></button><button type="button" class="b primary tut-yes" data-t="tut.ask.yes"></button></div></div>
+  <div class="tut-page" hidden><h2></h2><div class="tut-pic"></div><p></p><div class="tut-dots"></div>
+    <div class="tutbtns"><button type="button" class="b tut-prev"></button><button type="button" class="b primary tut-next"></button></div></div>
+</div></div>
+
+<div id="confirm" class="modal"><div class="panel" role="alertdialog"><p id="cf-text"></p><div class="tutbtns"><button type="button" class="b" id="cf-cancel"></button><button type="button" class="b primary" id="cf-ok"></button></div></div></div>
+
+<div id="debug"></div>
+<script src="js/vm.js?v=e2013442"></script>
+<script src="js/palette.js?v=0ed44b96"></script>
+<script src="js/data.js?v=d9655ed2"></script>
+<script src="js/sound.js?v=404d56e3"></script>
+<script src="js/player.js?v=162778f4"></script>
+<script src="js/world.js?v=c95e32d4"></script>
+<script src="js/lang.js?v=b334a2f0"></script>
+<script src="js/builtins.js?v=8671df61"></script>
+<script src="js/lingo_do.js?v=1f6d40b7"></script>
+<script src="js/ui_text.js?v=698783fb"></script>
+<script src="js/ui_saves.js?v=910eb2b5"></script>
+<script src="js/ui_hints.js?v=95c2b198"></script>
+<script src="js/ui_tutorial.js?v=999a7d35"></script>
+<script src="js/ui_start.js?v=36de3cad"></script>
+<script src="js/ui_menu.js?v=c901d876"></script>
+<script src="js/main.js?v=0c92b9e4"></script>
+</body>
+</html>
